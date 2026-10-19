@@ -1,0 +1,4 @@
+instances: 164 | nodes: 2095 | arcs: 2745 | layout nets extracted: 238
+routing-layer shapes checked: {'Metal-2': 2056, 'Metal-3': 2676, 'Metal-4': 1609} | spacing violations between different nets: 0
+LVS-lite: schematic and layout nets MATCH
+ERRORS: 0

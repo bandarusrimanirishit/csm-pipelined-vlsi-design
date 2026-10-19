@@ -1,0 +1,16 @@
+# ---------------------------------------------------------------------------------------------
+#  pipeline_choices.txt  -  choose the options of csm_pipelined, then rebuild with
+#        python3 tools/gen_pipelined.py DICD.jelib
+#  (reads this file; takes about 15 minutes because the layout is regenerated and routed)
+#  Lines are  KEY = VALUE ; everything after '#' is a comment.
+# ---------------------------------------------------------------------------------------------
+
+# Where the pipeline registers are inserted: after array row CUT_ROW of the 8 carry-save rows.
+#   1 .. 7 are possible.  The measured comparison is in pipelined_csm_explanation.txt (section 4);
+#   rows 3, 4 and 5 give the fastest clocks, row 4 splits the two halves most evenly.
+CUT_ROW = 4
+
+# How the flip-flops appear in the layout:
+#   cell : each flip-flop is one placed instance of the layout cell dff{lay}      (hierarchical, 62 x dff{lay})  <- default
+#   flat : the 11 gates of every flip-flop are laid out inline, no dff{lay} used   (flat, 846 gates)
+FLOP_LAYOUT = cell
