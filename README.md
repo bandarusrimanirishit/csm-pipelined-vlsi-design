@@ -1,11 +1,11 @@
 # Pipelined 8-bit Carry-Skip Multiplier — Electric VLSI, DRC/LVS-clean
 
 A **pipelined** 8×8-bit unsigned **Carry-Skip Multiplier (CSM)**: a carry-skip array of 1-bit stages
-(partial products from AND2 gates, summed row by row through full adders, NAND2 gates where the array
-needs an inverted partial product) split across a clock boundary by a row of custom D flip-flops, in
-**Electric VLSI 9.08.1**, MOSIS SUBM design rules (`mocmos` technology, λ = 11 nm). Every cell — inverter,
-NAND2, AND2, carry adder, sum adder, full adder, the un-pipelined CSM array, the new D flip-flop, and the
-pipelined top level — is **DRC-clean and LVS(NCC)-clean**.
+(partial products from NAND2 gates, summed row by row through full adders, with a separate inverter where
+the array needs a true, non-inverted partial product) split across a clock boundary by a row of custom D
+flip-flops, in **Electric VLSI 9.08.1**, MOSIS SUBM design rules (`mocmos` technology, λ = 11 nm). Every
+cell — inverter, NAND2, carry adder, sum adder, full adder, the new D flip-flop, and the pipelined top
+level — is **DRC-clean and LVS(NCC)-clean**.
 
 This repository is also a worked example of using an LLM (Claude, via Claude Code) as the designer of a
 real transistor-level layout — not as a code-writing assistant on the side, but driving the netlist,
@@ -111,46 +111,64 @@ table below comes from an actual Electric DRC/NCC run against the committed libr
    independently written LVS-lite + spacing checker (no Electric dependency) used as a cross-check on the
    array layout.
 
-An incomplete further experiment along these lines — a from-scratch grid-based auto-router aimed at a
-smaller-area CSM using only Metal-1 through Metal-3 — is kept in `tools/csm_new/` for the record. It
-reached 180 of 229 nets auto-routed before the effort stopped; it is not a finished or verified deliverable
-and is not reflected in the results table below.
-
 ## Results
 
 All numbers below are from Electric's own `Quick.checkDesignRules` (DRC) and `Ncc.compare` (LVS/NCC, flat
-network comparison) run headlessly against `layout/DICD_full.jelib`.
+network comparison) run headlessly, loading each cell from the library files in `layout/`.
 
 | Cell | Layout bounding box (λ × λ) | DRC errors | NCC (schematic ↔ layout) |
 |---|---|---|---|
 | `inverter` | 39.5 × 65 | 0 | match |
 | `nand` (NAND2) | 54 × 65 | 0 | match |
-| `AND2` | 126.5 × 66 | 0 | match |
 | `carry_adder` | 253 × 64.5 | 0 | match |
 | `sum_adder` | 362 × 65.5 | 0 | match |
 | `full_adder` | 762.5 × 66 | 0 | match |
-| `CSM` (un-pipelined array, for reference) | 7081.5 × 1493.5 | 0 | match |
-| `CSM_1layer` | 1464.5 × 1367.5 | 0 | match |
 | **`dff`** (custom D flip-flop) | **811 × 527** | **0** | **match** |
 | **`csm_pipelined`** (full pipelined CSM, 62 × `dff{lay}`) | **52740 × 2635.5** | **0** | **match** |
 
-λ = 11 nm, so the pipelined top level is about 580 µm × 29 µm. It is larger in area than the un-pipelined
-array primarily because of the 62 flip-flop instances and the extra routing channel at the cut; the
-area-vs-speed trade-off reasoning is in `docs/pipeline_choices.txt`.
+λ = 11 nm, so the pipelined top level is about 580 µm × 29 µm. It is larger in area than an un-pipelined
+array of the same submodules mainly because of the 62 flip-flop instances and the extra routing channel at
+the cut; the area-vs-speed trade-off reasoning is in `docs/pipeline_choices.txt`.
 
 Functional simulation (`sim/sim_csm_pipelined.ctl`, SPICE export from Electric, verified with ngspice)
-exercises the pipelined array across a clocked sequence of input vectors. The un-pipelined array's full
-256-row truth table and corner-case decks are also included for regression comparison.
+exercises the pipelined array across a clocked sequence of input vectors. The full 256-row truth table and
+corner-case decks for the un-pipelined array are also included, as flat SPICE netlists under `sim/`, for
+regression comparison against the pipelined behaviour.
 
 ## Repository layout
 
+Each submodule is its own Electric library file, referenced by the cells that use it through Electric's
+normal external-library mechanism (a `# External Libraries:` section plus a `libname:cellname` instance
+prefix) rather than one monolithic file. The dependency chain is:
+
 ```
-layout/DICD_full.jelib     Electric library: every cell above (icon/schematic/layout views), including
-                            the pipelined-specific dff and csm_pipelined cells
+inverter.jelib  \
+nand.jelib       >  full_adder.jelib  >  dff.jelib  \
+carry_adder.jelib /                                   >  csm_pipelined.jelib
+sum_adder.jelib  /                     full_adder.jelib /
+```
+
+`inverter`, `nand`, `carry_adder`, and `sum_adder` are leaf cells (own transistors, no sub-instances).
+`full_adder.jelib` instances `carry_adder`, `sum_adder`, and `inverter`. `dff.jelib` instances `inverter`
+and `nand`. `csm_pipelined.jelib` instances `dff`, `full_adder`, `inverter`, and `nand` directly. Opening
+`csm_pipelined.jelib` in Electric resolves the whole chain automatically as long as the other files stay in
+the same directory. The four submodule files here are identical, byte for byte, to the same-named files in
+the non-pipelined CSM project — only the top-level files (`dff.jelib`, `csm_pipelined.jelib` here, versus a
+plain `CSM.jelib` there) differ between the two.
+
+```
+layout/inverter.jelib       Inverter: icon, schematic, layout
+layout/nand.jelib           NAND2: icon, schematic, layout
+layout/carry_adder.jelib    Carry stage: icon, schematic, layout
+layout/sum_adder.jelib      Sum stage: icon, schematic, layout
+layout/full_adder.jelib     Full adder (sum + carry + inverter): icon, schematic, layout,
+                              plus its test schematics (FA_Test, toggle tests, critical-path test)
+layout/dff.jelib            D flip-flop: icon, schematic, layout, plus its test schematics
+layout/csm_pipelined.jelib  Top level: pipelined CSM (icon, schematic, layout) plus its test schematic
 docs/csm_layout.png         Rendered (un-pipelined) CSM layout, for visual reference
 docs/pipeline_choices.txt   The pipeline-cut-row decision and flip-flop-placement options actually used
-docs/verify_csm_lay.txt     Independent LVS-lite + spacing verification report (CSM array)
-sim/*.ctl                   LTspice-format simulation decks, including:
+docs/verify_csm_lay.txt     Independent LVS-lite + spacing verification report (CSM array geometry)
+sim/*.ctl                   LTspice-format simulation decks (flat SPICE netlists, no jelib dependency):
   sim_dff.ctl / sim_dff_char.ctl    D flip-flop functional + timing characterization
   sim_csm_pipelined.ctl             Full pipelined-array functional simulation
   sim_csm_truth_*.ctl, sim_csm_table.ctl, sim_csm_worst.ctl, sim_critical_path.ctl, sim_fa*.ctl,
@@ -160,14 +178,16 @@ tools/                      Netlist/layout generators and verification scripts
   gen_dff_lay.py              D flip-flop layout generator
   gen_pipelined.py            Pipelined CSM top-level generator (cut-row insertion, dff instancing)
   pipe_netlist.py             Pipelined-schematic netlist construction
-  gen_csm_lay.py / gen_csm_lay3.py   Un-pipelined CSM array layout generators
+  gen_csm_lay.py / gen_csm_lay3.py   CSM array layout generators (used by the two drivers above)
   escape_search.py            DRC-safe port-escape search (contact stack placement)
   check_cell_clearance.py     Pre-DRC clearance estimate between added routing and cell geometry
   verify_csm_lay.py           Independent LVS-lite + Manhattan/spacing checker
   make_layout.py              Driver: regenerate -> self-check -> Electric DRC -> Electric NCC
   run_electric_drc.sh / run_electric_ncc.sh   Headless Electric DRC/NCC runners
-  signed_netlist.py / gen_signed_csm.py       Exploratory signed-multiplier netlist/layout work
-  csm_new/                    Experimental compact auto-router (see above); 180/229 nets, unfinished
+  analyze_drc.py               DRC-log summarizer
+  render_csm_lay.py            PNG rendering of a generated layout
+  csm_table.py / csm_truth_table.py   Build the truth-table report from simulation logs
+  tb_lib.py                    Shared testbench-netlist helper
 ```
 
 ## Reproducing the results
@@ -178,15 +198,19 @@ path at the top of the two shell scripts.
 
 ```bash
 # Design-rule check on the pipelined top level
-tools/run_electric_drc.sh layout/DICD_full.jelib 'csm_pipelined{lay}' /tmp/drc.txt
+tools/run_electric_drc.sh layout/csm_pipelined.jelib 'csm_pipelined{lay}' /tmp/drc.txt
 
 # Layout-vs-schematic on the pipelined top level
-tools/run_electric_ncc.sh layout/DICD_full.jelib csm_pipelined /tmp/ncc.txt
+tools/run_electric_ncc.sh layout/csm_pipelined.jelib csm_pipelined /tmp/ncc.txt
 
 # Same, for the D flip-flop cell on its own
-tools/run_electric_drc.sh layout/DICD_full.jelib 'dff{lay}' /tmp/drc_dff.txt
-tools/run_electric_ncc.sh layout/DICD_full.jelib dff /tmp/ncc_dff.txt
+tools/run_electric_drc.sh layout/dff.jelib 'dff{lay}' /tmp/drc_dff.txt
+tools/run_electric_ncc.sh layout/dff.jelib dff /tmp/ncc_dff.txt
 ```
+
+The library files resolve their dependencies by file name, so keep the whole `layout/` directory together
+(DRC/NCC on `csm_pipelined.jelib` will also load `dff.jelib`, `full_adder.jelib`, `inverter.jelib`, and
+`nand.jelib` automatically).
 
 Simulation decks under `sim/` are LTspice-format `.ctl`; they were also verified with `ngspice` during
 development since LTspice's CLI does not run headlessly on this machine.
